@@ -2711,7 +2711,8 @@ severe_exacerbations.set(0.0);]]></Action>
 			<MaximumMemory>512</MaximumMemory>
 			<RandomNumberGenerationType>fixedSeed</RandomNumberGenerationType>
 			<CustomGeneratorCode>new Random()</CustomGeneratorCode>
-			<AfterSimulationRunCode><![CDATA[//traceln(root.listYearlyExacerbations);]]></AfterSimulationRunCode>
+			<AfterSimulationRunCode><![CDATA[//traceln(root.listYearlyExacerbations);
+]]></AfterSimulationRunCode>
 			<SeedValue>1</SeedValue>
 			<SelectionModeForSimultaneousEvents>LIFO</SelectionModeForSimultaneousEvents>
 			<VmArgs><![CDATA[]]></VmArgs>
@@ -2822,17 +2823,19 @@ severe_exacerbations.set(0.0);]]></Action>
 			<Id>1793910983989</Id>
 			<Name><![CDATA[Optimization]]></Name>
 			<AdditionalClassCode><![CDATA[double currentIterationObjective = 0.0;
-ArrayList<ArrayList<Double>> exacerbationCounts = new ArrayList<ArrayList<Double>>();]]></AdditionalClassCode>
+ArrayList<ArrayList<Double>> exacerbationCounts = new ArrayList<ArrayList<Double>>();
+SimulationOutputWriter output_writer;]]></AdditionalClassCode>
 			<Import><![CDATA[import java.io.BufferedReader;
 import java.io.FileReader;
 import java.io.IOException;
 import java.util.ArrayList;]]></Import>
-			<CommandLineArguments><![CDATA[]]></CommandLineArguments>
+			<CommandLineArguments><![CDATA[-f "input\kurt_test_file.tsv"]]></CommandLineArguments>
 			<InitialSetupCode><![CDATA[// File structure: Year | Age Group | Count
 // There must be a row for each age group for each date, such
 // that the dimensions of 'exacerbationCounts' exactly match
 // those of 'listYearlyExacerbations'.
 // "C:/Users/Jalen/Models/2026_COPD/COPD-SDmodel1/yearlySynthCOPD.tsv"
+//String file = "C:/Users/dglit/Documents/AI4PH Internship/yearlySynthCOPD.tsv";
 String file = "C:/Users/dglit/Documents/AI4PH Internship/yearlySynthCOPD.tsv";
 
 String[] args = this.getCommandLineArguments();
@@ -2874,7 +2877,17 @@ try (BufferedReader br = new BufferedReader(new FileReader(file))) {
     e.printStackTrace();
 }
 
-traceln(exacerbationCounts);]]></InitialSetupCode>
+traceln(exacerbationCounts);
+
+output_writer = new SimulationOutputWriter("output", "optimization", SimulationOutputWriter.OutputFormat.ZIP);
+output_writer.writeLine(
+	"iteration" 
+	+"\t"+"replication"
+	+"\t"+"no_mild_COPD_Rate"
+	+"\t"+"mild_moderate_COPD_Rate"
+	//+"\t"+others...
+	+"\t"+"objective_value"
+);]]></InitialSetupCode>
 			<MaximumMemory>4096</MaximumMemory>
 			<RandomNumberGenerationType>randomSeed</RandomNumberGenerationType>
 			<CustomGeneratorCode>new Random()</CustomGeneratorCode>
@@ -2884,6 +2897,7 @@ datasetBestFeasibleObjective.reset();]]></BeforeEachExperimentRunCode>
 			<AfterSimulationRunCode><![CDATA[double rootSquaredErrorSum = 0.0;
 
 for (int i = 0; i < root.listYearlyExacerbations.size(); i++) {
+	traceln(root.listYearlyExacerbations.get(i).size());
 	for (int j = 0; j < root.listYearlyExacerbations.get(i).size(); j++) {
 	
     	double historicalValue = exacerbationCounts.get(i).get(j);
@@ -2894,7 +2908,16 @@ for (int i = 0; i < root.listYearlyExacerbations.size(); i++) {
     }
 }
 
-currentIterationObjective = rootSquaredErrorSum;]]></AfterSimulationRunCode>
+currentIterationObjective = rootSquaredErrorSum;
+
+output_writer.writeLine(
+	getCurrentIteration()
+	+"\t"+getCurrentReplication()
+	+"\t"+root.no_mild_COPD_Rate
+	+"\t"+root.mild_moderate_COPD_Rate
+	//+"\t"+others...
+	+"\t"+rootSquaredErrorSum
+);]]></AfterSimulationRunCode>
 			<SeedValue>1</SeedValue>
 			<SelectionModeForSimultaneousEvents>LIFO</SelectionModeForSimultaneousEvents>
 			<VmArgs><![CDATA[]]></VmArgs>
@@ -4840,6 +4863,7 @@ if (!isCurrentSolutionFeasible()) {
 if (bestInfeasibleObjective != Double.POSITIVE_INFINITY) {
 	datasetBestInfeasibleObjective.update();
 }]]></AfterIterationCode>
+			<AfterExperimentCode><![CDATA[output_writer.close();]]></AfterExperimentCode>
 			<AllowParallelEvaluations>true</AllowParallelEvaluations>
 			<Constraint>
 				<Enabled>true</Enabled>
@@ -4881,11 +4905,203 @@ if (bestInfeasibleObjective != Double.POSITIVE_INFINITY) {
 				<FinalDate><![CDATA[1766966400000]]></FinalDate>	
 				<FinalTime><![CDATA[10.0]]></FinalTime>	
 				<StopAfterIterationCount>true</StopAfterIterationCount>
-				<IterationCount>3000</IterationCount>
+				<IterationCount>2</IterationCount>
 				<AutomaticStop>false</AutomaticStop>
 			</ModelTimeProperties>
 		</OptimizationExperiment>	
 	</Experiments>
+	<JavaClasses>
+		<!--   =========   Java Class   ========  -->
+		<JavaClass>
+			<Id>1796061139490</Id>
+			<Name><![CDATA[SimulationOutputWriter]]></Name>
+			<Text><![CDATA[import java.io.BufferedWriter;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
+import java.util.zip.GZIPOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+/**
+ * Writes UTF-8 simulation output strings to a compressed file, one line per entry
+ * (terminated by {@code '\n'}). Supports GZIP ({@code .tsv.gz}) and ZIP ({@code .zip})
+ * compression formats.
+ *
+ * <p>The output file is automatically named using the creation timestamp:
+ * <ul>
+ *   <li>GZIP: {@code {folder}/{yyyy.MM.dd_HH.mm.ss}_{baseName}.tsv.gz}</li>
+ *   <li>ZIP: {@code {folder}/{yyyy.MM.dd_HH.mm.ss}_{baseName}.zip}
+ *       (containing a single {@code {yyyy.MM.dd_HH.mm.ss}_{baseName}.tsv} entry)</li>
+ * </ul>
+ *
+ * <p>Instances are not thread-safe. Call {@link #close()} when finished writing to
+ * flush and finalize the compressed stream.
+ *
+ * <p>Usage:
+ * <pre>{@code
+ * SimulationOutputWriter outputWriter = new SimulationOutputWriter(
+ *     "results", "simulation", SimulationOutputWriter.OutputFormat.GZIP);
+ *
+ * outputWriter.writeLine("step=1\tvalue=42.0");
+ *
+ * outputWriter.close();
+ * }</pre>
+ */
+public class SimulationOutputWriter {
+
+    /** Supported compression formats. */
+    public enum OutputFormat { GZIP, ZIP }
+
+    private static final DateTimeFormatter TIMESTAMP_FMT =
+            DateTimeFormatter.ofPattern("yyyy.MM.dd'_'HH.mm.ss");
+
+    private BufferedWriter writer;
+    private Path filePath;
+    private boolean closed = false;
+
+    // -------------------------------------------------------------------------
+    // Initialization
+    // -------------------------------------------------------------------------
+    /**
+     * Creates the destination directory if needed and opens a new timestamped
+     * compressed output file for UTF-8 writing.
+     *
+     * @param folder   destination directory (created if absent)
+     * @param baseName descriptive run name, e.g. {@code "simulation"} or {@code "run_01"}
+     * @param format   {@link OutputFormat#GZIP} or {@link OutputFormat#ZIP}
+     * @throws IOException              if the directory cannot be created or the file cannot be opened
+     * @throws IllegalArgumentException if an unknown format is supplied
+     * @throws NullPointerException     if {@code folder} or {@code format} is {@code null}
+     */
+    public SimulationOutputWriter(String folder, String baseName, OutputFormat format) {
+    	try {
+    	    Path dir = Paths.get(folder);
+	        Files.createDirectories(dir);
+	
+	        String timestamp = LocalDateTime.now().format(TIMESTAMP_FMT);
+
+            switch (format) {
+	            case GZIP: {
+	                filePath = dir.resolve(timestamp + "_" + baseName + ".tsv.gz");
+	                FileOutputStream fos = new FileOutputStream(filePath.toFile());
+	                GZIPOutputStream gzos = new GZIPOutputStream(fos);
+	                writer = new BufferedWriter(new OutputStreamWriter(gzos, "UTF-8"));
+	                break;
+	            }
+	            case ZIP: {
+	                filePath = dir.resolve(timestamp + "_" + baseName + ".zip");
+	                FileOutputStream fos = new FileOutputStream(filePath.toFile());
+	                ZipOutputStream zos = new ZipOutputStream(fos);
+	                zos.putNextEntry(new ZipEntry(timestamp + "_" + baseName + ".tsv"));
+	                writer = new BufferedWriter(new OutputStreamWriter(zos, "UTF-8"));
+	                break;
+	            }
+	            default:
+	                throw new IllegalArgumentException("Unknown format: " + format);
+	        }
+        } catch (IOException e) {
+        	throw new UncheckedIOException("Failed to initialize output file", e);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Write methods
+    // -------------------------------------------------------------------------
+
+    /**
+     * Writes a single line to the compressed output, followed by {@code '\n'}.
+     *
+     * @param line the string to write
+     * @throws UncheckedIOException if writing fails (including if the writer is already closed)
+     */
+    public void writeLine(String line) {
+        try {
+            writer.write(line);
+            writer.write("\n");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Writes multiple lines to the compressed output, each followed by {@code '\n'}.
+     *
+     * @param lines the strings to write
+     * @throws UncheckedIOException if writing fails (including if the writer is already closed)
+     */
+    public void writeLines(Iterable<String> lines) {
+        for (String line : lines) {
+            writeLine(line);
+        }
+    }
+
+    /**
+     * Writes multiple lines to the compressed output (varargs overload), each followed by {@code '\n'}.
+     *
+     * @param lines the strings to write
+     * @throws UncheckedIOException if writing fails (including if the writer is already closed)
+     */
+    public void writeLines(String... lines) {
+    	writeLines(Arrays.asList(lines));
+    }
+
+    /**
+     * Flushes the underlying compressed stream without closing it.
+     * Useful for checkpointing mid-simulation.
+     *
+     * @throws UncheckedIOException  if flushing fails
+     * @throws IllegalStateException if the writer has not been initialized or is closed
+     */
+     public void flush() {
+        try {
+            writer.flush();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Lifecycle
+    // -------------------------------------------------------------------------
+
+    /**
+     * Closes the writer, flushing and finalising the compressed stream.
+     * Safe to call multiple times.
+     *
+     * @throws UncheckedIOException if closing fails
+     */
+    public void close() {
+        if (!closed) {
+            closed = true;
+            try {
+                writer.close();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Helpers
+    // -------------------------------------------------------------------------
+
+    /* private void checkOpen() {
+        if (closed) {
+            throw new IllegalStateException("SimulationOutputWriter is not initialized. Call initialize() first.");
+        }
+    }*/
+
+}]]></Text>
+		</JavaClass>
+	</JavaClasses>
     <RequiredLibraryReference>
 		<LibraryName><![CDATA[com.anylogic.libraries.modules.markup_descriptors]]></LibraryName>
 		<VersionMajor>1</VersionMajor>
